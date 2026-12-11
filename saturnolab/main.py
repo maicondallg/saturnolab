@@ -11,13 +11,14 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__, fs_service
 from .config import config_manager
+from .environment import KernelEnvironment, inspect_environment, install_package, resolve_kernel_environment
 from .kernel_manager import (
     _build_completion_payload,
     _jedi_complete_fallback,
@@ -120,6 +121,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def block_opaque_origin_writes(request: Request, call_next):
+    # Sandboxed srcdoc scripts have an opaque origin. CORS alone doesn't
+    # prevent a simple POST from changing files, kernels or packages.
+    if request.headers.get("origin") == "null" and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        return Response(status_code=403)
+    return await call_next(request)
 
 
 class WorkspaceSwitchRequest(BaseModel):
@@ -450,6 +460,55 @@ async def api_delete_batch(req: DeleteBatchRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class InstallPackageRequest(BaseModel):
+    notebook_path: str = ""
+    install_python: str
+    requirement: str
+
+
+async def _current_environment(notebook_path: str) -> KernelEnvironment:
+    ws = config_manager.get_workspace_path()
+    if notebook_path:
+        try:
+            fs_service.safe_resolve(ws, notebook_path)
+        except PermissionError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        session = kernel_registry.get_existing(ws, notebook_path)
+        if session:
+            return session.environment
+    return await run_in_threadpool(resolve_kernel_environment, ws)
+
+
+@app.get("/api/environment")
+async def api_environment(notebook_path: str = "") -> dict[str, Any]:
+    env = await _current_environment(notebook_path)
+    try:
+        return await run_in_threadpool(inspect_environment, env)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Falha ao consultar o ambiente Python.") from exc
+
+
+_install_lock = asyncio.Lock()
+
+
+@app.post("/api/environment/install")
+async def api_install_package(req: InstallPackageRequest) -> dict[str, bool]:
+    if _install_lock.locked():
+        raise HTTPException(status_code=409, detail="Outra instalação está em andamento.")
+    async with _install_lock:
+        env = await _current_environment(req.notebook_path)
+        # Client path only guards against a stale panel. Never execute it.
+        if req.install_python != env.install_python:
+            raise HTTPException(status_code=409, detail="O ambiente mudou. Atualize o painel.")
+        try:
+            await run_in_threadpool(install_package, env, req.requirement)
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail="Não foi possível concluir a instalação.") from exc
+    return {"installed": True}
+
+
 @app.get("/api/kernels")
 async def api_list_kernels() -> dict[str, Any]:
     return {"kernels": kernel_registry.list_active()}
@@ -462,7 +521,7 @@ async def api_start_kernel(req: KernelActionRequest) -> dict[str, Any]:
     return {
         "notebook_path": req.notebook_path,
         "status": session.status,
-        "python_executable": session.python_exe,
+        "python_executable": session.environment.python_exe,
         "variables": session.variables_cache,
     }
 

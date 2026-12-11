@@ -18,6 +18,7 @@ import { StructuredOutput, isPreview } from './StructuredOutput';
 import { CellOutput } from '../types/notebook';
 import { useSaturnoStore, findNotebookTabForCell } from '../store/useSaturnoStore';
 import { api } from '../services/api';
+import { IframeOutputView } from './IframeOutputView';
 import { TableOutputView } from './TableOutputView';
 import {
   extractPlotlySpecFromHtml,
@@ -389,12 +390,14 @@ const OutputItem = React.memo(
     const rawData = out.data;
     const candidate = rawData?.['application/vnd.saturno.preview+json'];
     const preview = useMemo(() => isPreview(candidate) ? candidate : undefined, [candidate]);
-    const rawHtmlForMemo = rawData?.['text/html'] ? String(rawData['text/html']) : '';
+    const htmlData = rawData?.['text/html'];
+    const rawHtmlForMemo = Array.isArray(htmlData) ? htmlData.join('') : String(htmlData ?? '');
+    const hasIframe = /<iframe[\s>]/i.test(rawHtmlForMemo);
     const explicitPlotlySpec = rawData?.['application/vnd.plotly.v1+json'];
     const plotlySpec = useMemo(
       () =>
-        explicitPlotlySpec || (rawHtmlForMemo ? extractPlotlySpecFromHtml(rawHtmlForMemo) : null),
-      [explicitPlotlySpec, rawHtmlForMemo]
+        explicitPlotlySpec || (!hasIframe && rawHtmlForMemo ? extractPlotlySpecFromHtml(rawHtmlForMemo) : null),
+      [explicitPlotlySpec, rawHtmlForMemo, hasIframe]
     );
     const rawSvg = rawData?.['image/svg+xml'];
     const sanitizedSvgHtml = useMemo(
@@ -495,9 +498,13 @@ const OutputItem = React.memo(
         !data['image/png'] &&
         !data['image/jpeg'] &&
         !data['image/svg+xml'] &&
-        isPlotlyLoaderOnlyHtml(rawHtml)
+        !hasIframe && isPlotlyLoaderOnlyHtml(rawHtml)
       ) {
         return null;
+      }
+
+      if (hasIframe && !explicitPlotlySpec) {
+        return <IframeOutputView html={rawHtml} />;
       }
 
       const effectiveHtml =

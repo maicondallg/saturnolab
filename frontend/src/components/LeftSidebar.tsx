@@ -1,13 +1,14 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
-import { ChevronDown, ChevronRight, ChevronsDownUp, Folder, ListTree, Database, PanelLeftClose, Plus, RefreshCw, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsDownUp, Folder, ListTree, Database, Package, PanelLeftClose, Plus, RefreshCw, X } from 'lucide-react';
 import { useSaturnoStore } from '../store/useSaturnoStore';
 import { loadNotebookView, loadTextFileView } from '../services/editorViews';
 import { api } from '../services/api';
 import { FileEntry } from '../types/notebook';
 import { flattenVisibleTree, formatModifiedShort, formatModifiedTooltip } from '../utils/fileUtils';
 import { notebookOutline } from '../utils/notebookOutline';
+import { EnvironmentPanel } from './EnvironmentPanel';
 import { FileTypeIcon } from './FileTypeIcon';
 
 let fileClipboard: string[] = [];
@@ -86,7 +87,7 @@ async function copyPathText(text: string): Promise<boolean> {
 export const LeftSidebar: React.FC = React.memo(() => {
   const s = useSaturnoStore(useShallow((state) => {
     const activeTab =
-      state.leftSidebar === 'outline' || state.leftSidebar === 'variables'
+      state.leftSidebar && state.leftSidebar !== 'files'
         ? state.tabs.find((t) => t.id === state.activeTabId)
         : undefined;
     const nb = activeTab?.kind === 'notebook' ? activeTab : undefined;
@@ -103,6 +104,7 @@ export const LeftSidebar: React.FC = React.memo(() => {
       folder: state.activeFolderContext,
       showTime: state.showModifiedTime,
       notebookId: nb?.id,
+      notebookPath: nb?.path,
       variables: state.leftSidebar === 'variables' ? nb?.variables : undefined,
     };
   }));
@@ -200,12 +202,12 @@ export const LeftSidebar: React.FC = React.memo(() => {
   const menuItem = (label: string, fn: () => unknown, disabled = false) => <button key={label} className="app-menu-item" disabled={disabled} onClick={() => void perform(fn)}>{label}</button>;
   return <>
     <nav aria-label="Painéis de trabalho" className="activity-rail">
-      {([{ id: 'files', title: 'Arquivos', icon: Folder }, { id: 'variables', title: 'Variáveis', icon: Database }, { id: 'outline', title: 'Sumário do notebook', icon: ListTree }] as const).map(({ id, title, icon: Icon }) =>
+      {([{ id: 'files', title: 'Arquivos', icon: Folder }, { id: 'variables', title: 'Variáveis', icon: Database }, { id: 'outline', title: 'Sumário do notebook', icon: ListTree }, { id: 'environment', title: 'Ambiente Python', icon: Package }] as const).map(({ id, title, icon: Icon }) =>
         <button key={id} title={title} aria-label={title} aria-pressed={s.panel === id} onClick={() => a.setLeftSidebar(id)} className={s.panel === id ? 'is-active' : ''}><Icon size={19} /></button>)}
     </nav>
     {s.panel && <aside className={`workspace-sidebar ${s.position === 'right' ? 'sidebar-right' : ''}`} style={{ width: s.width, background: 'var(--sat-bg-surface)', borderColor: 'var(--sat-border)' }}>
       <div className="h-9 px-3 flex items-center justify-between border-b shrink-0" style={{ borderColor: 'var(--sat-border)' }}>
-        <span className="text-sm font-medium">{s.panel === 'files' ? 'Arquivos' : s.panel === 'outline' ? 'Sumário' : 'Variáveis'}</span>
+        <span className="text-sm font-medium">{s.panel === 'files' ? 'Arquivos' : s.panel === 'outline' ? 'Sumário' : s.panel === 'environment' ? 'Ambiente Python' : 'Variáveis'}</span>
         <button className="sat-icon-btn" title="Ocultar painel (Ctrl+B)" aria-label="Ocultar painel" onClick={() => a.setLeftSidebar(null)}><PanelLeftClose size={16} /></button>
       </div>
       {s.panel === 'files' && <>
@@ -304,6 +306,9 @@ export const LeftSidebar: React.FC = React.memo(() => {
           <button className="text-sm py-1.5 px-2 my-0.5 rounded truncate text-left flex-1 hover:bg-[var(--sat-bg-hover)] transition-colors" title={h.title} onClick={()=>navigate(h.cellId,h.ordinal)}>{h.title}</button>
         </div>)}
       </div>}
+      {s.panel === 'environment' && (
+        <EnvironmentPanel key={JSON.stringify([s.workspaceRoot, s.notebookPath])} notebookPath={s.notebookPath || ''} />
+      )}
       {s.panel === 'variables' && <div className="flex-1 overflow-auto p-3 space-y-3">
         {!s.variables?.length && <p className="text-sm" style={{color:'var(--sat-text-muted)'}}>Execute uma célula para inspecionar as variáveis.</p>}
         {s.variables?.map(v=><div key={v.name} className="border rounded p-3 text-sm" style={{borderColor:'var(--sat-border)'}}><b>{v.name}</b><span className="ml-2 opacity-70">{v.type} {v.shape}</span><pre className="text-xs whitespace-pre-wrap mt-2">{v.preview}</pre></div>)}

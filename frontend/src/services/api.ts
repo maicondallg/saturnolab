@@ -28,7 +28,21 @@ export async function apiFetch<T>(url: string, options?: RequestInit): Promise<T
   return res.json();
 }
 
+export interface PythonEnvironment {
+  python_version: string;
+  python_executable: string;
+  install_python: string;
+  packages: { name: string; version: string }[];
+}
+
 export const api = {
+  environment: (notebookPath: string) =>
+    apiFetch<PythonEnvironment>(`/api/environment?notebook_path=${encodeURIComponent(notebookPath)}`),
+  installPackage: (notebook_path: string, install_python: string, requirement: string) =>
+    apiFetch<{ installed: boolean }>('/api/environment/install', {
+      method: 'POST',
+      body: JSON.stringify({ notebook_path, install_python, requirement }),
+    }),
   getConfig: () => apiFetch<SaturnoConfig>('/api/config'),
   updateConfig: (patch: Record<string, any>) =>
     apiFetch<SaturnoConfig>('/api/config', {

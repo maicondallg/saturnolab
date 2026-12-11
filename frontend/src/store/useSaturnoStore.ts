@@ -163,7 +163,7 @@ export function mergeStreamText(existing: string, incoming: string): string {
   return merged;
 }
 
-export type LeftSidebarTab = 'files' | 'variables' | 'outline' | null;
+export type LeftSidebarTab = 'files' | 'variables' | 'outline' | 'environment' | null;
 
 interface DeletedCellRecord {
   notebookPath: string;

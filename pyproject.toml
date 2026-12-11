@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "saturnolab"
-version = "0.1.10"
+version = "0.1.11"
 description = "Lightweight JupyterLab-compatible Python notebook environment with native inline AI connected to live kernel memory."
 readme = "README.md"
 license = "MIT"
@@ -46,6 +46,7 @@ dependencies = [
     "nbformat>=5.10.0",
     "httpx>=0.27.0",
     "pydantic>=2.7.0",
+    "packaging>=23.0",
 ]
 
 [project.optional-dependencies]

@@ -106,7 +106,7 @@ export interface TableOutputSettings {
 
 export interface SaturnoConfig {
   workspace_dir: string;
-  active_provider: 'gemini' | 'codex' | 'openai_compatible' | 'anthropic';
+  active_provider: 'gemini' | 'codex' | 'antigravity' | 'openai_compatible' | 'anthropic';
   theme: string;
   default_ai_apply_mode?: 'replace_cell' | 'append_cell';
   include_kernel_variables: boolean;
@@ -128,6 +128,7 @@ export interface SaturnoConfig {
   minimap_show_outputs?: boolean;
   table_output?: Partial<TableOutputSettings>;
   providers: Record<string, ProviderConfig>;
+  antigravity_status?: { cli_installed: boolean };
   codex_status?: {
     cli_installed: boolean;
     auth_found: boolean;

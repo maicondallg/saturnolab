@@ -2846,7 +2846,7 @@ wheels = [
 
 [[package]]
 name = "saturnolab"
-version = "0.1.10"
+version = "0.1.11"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
@@ -2855,6 +2855,7 @@ dependencies = [
     { name = "ipykernel", version = "7.4.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "jupyter-client" },
     { name = "nbformat" },
+    { name = "packaging" },
     { name = "pydantic" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -2882,6 +2883,7 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'data'", specifier = ">=3.8.0" },
     { name = "nbformat", specifier = ">=5.10.0" },
     { name = "numpy", marker = "extra == 'data'", specifier = ">=1.26.0" },
+    { name = "packaging", specifier = ">=23.0" },
     { name = "pandas", marker = "extra == 'data'", specifier = ">=2.0.0" },
     { name = "pydantic", specifier = ">=2.7.0" },
     { name = "seaborn", marker = "extra == 'data'", specifier = ">=0.13.0" },

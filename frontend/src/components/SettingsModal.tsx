@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useSaturnoStore } from '../store/useSaturnoStore';
 import { SATURNO_THEMES, normalizeThemeId } from '../themes';
-import { SettingsSection } from '../types/notebook';
+import { SaturnoConfig, SettingsSection } from '../types/notebook';
 import { DEFAULT_TABLE_OUTPUT_SETTINGS } from '../utils/tableConfig';
 
 export const SettingsModal: React.FC = React.memo(() => {
@@ -100,7 +100,7 @@ export const SettingsModal: React.FC = React.memo(() => {
 
   const activeProvider = config?.active_provider || 'gemini';
   const [selectedProvider, setSelectedProvider] = useState<
-    'gemini' | 'codex' | 'openai_compatible' | 'anthropic'
+    SaturnoConfig['active_provider']
   >(activeProvider);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [modelInput, setModelInput] = useState('');
@@ -139,7 +139,7 @@ export const SettingsModal: React.FC = React.memo(() => {
   }, [showSettingsModal, closeSettings]);
 
   const handleSelectProvider = (
-    prov: 'gemini' | 'codex' | 'openai_compatible' | 'anthropic'
+    prov: SaturnoConfig['active_provider']
   ) => {
     setSelectedProvider(prov);
     const p = config?.providers?.[prov];
@@ -1067,11 +1067,12 @@ export const SettingsModal: React.FC = React.memo(() => {
                   >
                     Provedor Ativo
                   </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {(
                       [
                         { id: 'gemini', label: 'Gemini' },
                         { id: 'codex', label: 'Codex SDK' },
+                        { id: 'antigravity', label: 'Antigravity' },
                         { id: 'openai_compatible', label: 'OpenAI / Local' },
                         { id: 'anthropic', label: 'Claude' },
                       ] as const
@@ -1101,6 +1102,17 @@ export const SettingsModal: React.FC = React.memo(() => {
                     })}
                   </div>
                 </div>
+
+                {selectedProvider === 'antigravity' && (
+                  <div className="p-3 rounded border border-[var(--sat-border)] text-xs leading-relaxed">
+                    <strong>{config?.antigravity_status?.cli_installed
+                      ? 'Antigravity CLI detectado'
+                      : 'Antigravity CLI não encontrado'}</strong>
+                    <p>Execute <code>agy</code> no terminal e entre com sua conta Google.
+                      A IA usa a sessão e a cota dessa conta, sem chave de API.</p>
+                    <p>Consulte os modelos com <code>agy models</code> e a cota com <code>agy usage</code>.</p>
+                  </div>
+                )}
 
                 {selectedProvider === 'codex' && (
                   <div
@@ -1140,7 +1152,9 @@ export const SettingsModal: React.FC = React.memo(() => {
                     value={modelInput}
                     onChange={(e) => setModelInput(e.target.value)}
                     placeholder={
-                      selectedProvider === 'gemini'
+                      selectedProvider === 'antigravity'
+                        ? 'Padrão do Antigravity'
+                        : selectedProvider === 'gemini'
                         ? 'gemini-2.5-flash'
                         : selectedProvider === 'codex'
                           ? 'Padrão do Codex (ou o4-mini, gpt-5-codex...)'
@@ -1171,30 +1185,32 @@ export const SettingsModal: React.FC = React.memo(() => {
                   )}
                 </div>
 
-                <div className="space-y-1.5">
-                  <label
-                    className="block font-medium"
-                    style={{ color: 'var(--sat-text-secondary)' }}
-                  >
-                    {selectedProvider === 'codex'
-                      ? 'API Key (opcional se já logado no Codex)'
-                      : 'API Key'}
-                  </label>
-                  <input
-                    type="password"
-                    value={apiKeyInput}
-                    onChange={(e) => setApiKeyInput(e.target.value)}
-                    placeholder={
-                      provMeta?.has_key
-                        ? 'Chave já configurada (digite para alterar)'
-                        : selectedProvider === 'gemini'
-                          ? 'AIzaSy...'
-                          : 'sk-...'
-                    }
-                    className="w-full h-8 px-3 rounded-[3px] border font-mono text-xs bg-transparent focus:outline-none"
-                    style={{ borderColor: 'var(--sat-border)' }}
-                  />
-                </div>
+                {selectedProvider !== 'antigravity' && (
+                  <div className="space-y-1.5">
+                    <label
+                      className="block font-medium"
+                      style={{ color: 'var(--sat-text-secondary)' }}
+                    >
+                      {selectedProvider === 'codex'
+                        ? 'API Key (opcional se já logado no Codex)'
+                        : 'API Key'}
+                    </label>
+                    <input
+                      type="password"
+                      value={apiKeyInput}
+                      onChange={(e) => setApiKeyInput(e.target.value)}
+                      placeholder={
+                        provMeta?.has_key
+                          ? 'Chave já configurada (digite para alterar)'
+                          : selectedProvider === 'gemini'
+                            ? 'AIzaSy...'
+                            : 'sk-...'
+                      }
+                      className="w-full h-8 px-3 rounded-[3px] border font-mono text-xs bg-transparent focus:outline-none"
+                      style={{ borderColor: 'var(--sat-border)' }}
+                    />
+                  </div>
+                )}
 
                 {selectedProvider === 'openai_compatible' && (
                   <div className="space-y-1.5">

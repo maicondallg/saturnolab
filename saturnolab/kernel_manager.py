@@ -3,11 +3,8 @@ from __future__ import annotations
 import ast
 import asyncio
 import json
-import os
 import queue
 import re
-import subprocess
-import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,6 +13,7 @@ from typing import Any, Awaitable, Callable
 from jupyter_client.manager import AsyncKernelManager
 
 from . import fs_service
+from .environment import KernelEnvironment, resolve_kernel_environment
 
 _ANSI_ESCAPE_RE = re.compile(r"\x1B\[[0-?]*[ -/]*[@-~]")
 
@@ -339,69 +337,6 @@ class _OutputAccumulator:
         return res
 
 
-def _python_bin_in_env(env_dir: Path) -> Path:
-    if os.name == "nt":
-        return env_dir / "Scripts" / "python.exe"
-    return env_dir / "bin" / "python"
-
-
-def _resolve_kernel_environment(workspace_dir: Path) -> tuple[str, str]:
-    """Return (python_executable, extra_site_packages_dir_or_empty)."""
-    candidates: list[Path] = []
-
-    # 1. Workspace-local virtual environments take top priority
-    for folder_name in (".venv", "venv", ".env"):
-        p = _python_bin_in_env(workspace_dir / folder_name)
-        if p.exists():
-            candidates.append(p)
-
-    # 2. Active shell VIRTUAL_ENV or CONDA_PREFIX (if not SaturnoLab's own uv tool env)
-    for env_var in ("VIRTUAL_ENV", "CONDA_PREFIX"):
-        val = os.environ.get(env_var, "").strip()
-        if val:
-            env_path = Path(val).resolve()
-            if "uv/tools/saturnolab" not in str(env_path).replace("\\", "/"):
-                p = _python_bin_in_env(env_path)
-                if p.exists() and p not in candidates:
-                    candidates.append(p)
-
-    fallback_site_dir = ""
-
-    for cand in candidates:
-        try:
-            probe = subprocess.run(
-                [
-                    str(cand),
-                    "-c",
-                    (
-                        "import importlib.util, json, sys, sysconfig; "
-                        "print(json.dumps({"
-                        "'has_ipykernel': importlib.util.find_spec('ipykernel') is not None, "
-                        "'ver': list(sys.version_info[:2]), "
-                        "'purelib': sysconfig.get_paths().get('purelib', '')"
-                        "}))"
-                    ),
-                ],
-                capture_output=True,
-                text=True,
-                timeout=3,
-            )
-            if probe.returncode == 0:
-                info = json.loads(probe.stdout.strip())
-                if info.get("has_ipykernel"):
-                    return str(cand), ""
-                if (
-                    not fallback_site_dir
-                    and info.get("ver") == list(sys.version_info[:2])
-                    and info.get("purelib")
-                ):
-                    fallback_site_dir = info["purelib"]
-        except Exception:
-            continue
-
-    return sys.executable, fallback_site_dir
-
-
 def _append_coalesced_output(target: list[dict[str, Any]], out_item: dict[str, Any]) -> None:
     if (
         out_item.get("output_type") == "stream"
@@ -422,20 +357,18 @@ class NotebookKernelSession:
         self,
         notebook_path: str,
         cwd: Path,
-        python_exe: str,
-        extra_site_dir: str = "",
+        environment: KernelEnvironment,
         broadcast_cb: Callable[[dict[str, Any], EventCallback | None], Awaitable[None]] | None = None,
     ) -> None:
         self.notebook_path = notebook_path
         self.cwd = cwd
-        self.python_exe = python_exe
-        self.extra_site_dir = extra_site_dir
+        self.environment = environment
         self._broadcast_cb = broadcast_cb
         self.km = AsyncKernelManager(transport="tcp")
         spec = self.km.kernel_spec
         if spec is None:
             raise RuntimeError("Python kernelspec unavailable")
-        spec.argv = [python_exe, "-m", "ipykernel_launcher", "-f", "{connection_file}"]
+        spec.argv = [environment.python_exe, "-m", "ipykernel_launcher", "-f", "{connection_file}"]
         self.kc: Any = None
         self.status: str = "starting"
         self.execution_lock = asyncio.Lock()
@@ -498,8 +431,8 @@ class NotebookKernelSession:
         if not self.kc:
             return
         extra_setup = ""
-        if self.extra_site_dir:
-            extra_setup = f"import site as _site; _site.addsitedir({self.extra_site_dir!r})"
+        if self.environment.extra_site_dir:
+            extra_setup = f"import site as _site; _site.addsitedir({self.environment.extra_site_dir!r})"
         init_code = KERNEL_INIT_TEMPLATE.format(extra_site_setup=extra_setup)
         preview_code = Path(__file__).with_name("output_preview.py").read_text(encoding="utf-8")
         init_code += "\nexec(" + repr(preview_code + "\ninstall_output_preview(shell)") + ", {'shell': get_ipython()})"
@@ -1553,14 +1486,13 @@ class SaturnoKernelRegistry:
                 self._sessions.pop(key)
             nb_full = (workspace_root / notebook_rel_path).resolve()
             nb_cwd = nb_full.parent if nb_full.parent.exists() else workspace_root.resolve()
-            py_exe, extra_site = await asyncio.to_thread(
-                _resolve_kernel_environment, workspace_root.resolve()
+            environment = await asyncio.to_thread(
+                resolve_kernel_environment, workspace_root.resolve()
             )
             session = NotebookKernelSession(
                 notebook_path=notebook_rel_path,
                 cwd=nb_cwd,
-                python_exe=py_exe,
-                extra_site_dir=extra_site,
+                environment=environment,
                 broadcast_cb=self.broadcast,
             )
             await session.start()
@@ -1578,7 +1510,7 @@ class SaturnoKernelRegistry:
             {
                 "notebook_path": s.notebook_path,
                 "status": s.status,
-                "python_executable": s.python_exe,
+                "python_executable": s.environment.python_exe,
                 "variables_count": len(s.variables_cache),
                 "active_cell_id": s.active_cell_id,
             }

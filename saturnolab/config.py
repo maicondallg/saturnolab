@@ -15,7 +15,7 @@ CONFIG_DIR = Path.home() / ".saturnolab"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 LEGACY_CONFIG_FILE = Path.home() / ".saturno" / "config.json"
 
-VALID_PROVIDERS = {"gemini", "codex", "openai_compatible", "anthropic"}
+VALID_PROVIDERS = {"gemini", "codex", "antigravity", "openai_compatible", "anthropic"}
 
 VALID_THEMES = {
     "jupyter_dark",
@@ -53,7 +53,7 @@ class TableOutputSettings(BaseModel):
 
 
 class SaturnoConfig(BaseModel):
-    active_provider: str = "gemini"  # gemini | codex | openai_compatible | anthropic
+    active_provider: str = "gemini"  # gemini | codex | antigravity | openai_compatible | anthropic
     theme: str = "graphite"
     default_ai_apply_mode: str = "replace_cell"  # replace_cell | append_cell
     include_kernel_variables: bool = True
@@ -81,6 +81,7 @@ class SaturnoConfig(BaseModel):
                 model="gemini-2.5-flash",
                 base_url="https://generativelanguage.googleapis.com/v1beta",
             ),
+            "antigravity": ProviderSettings(reasoning_effort=""),
             "codex": ProviderSettings(
                 api_key="",
                 model="",
@@ -283,12 +284,12 @@ class ConfigManager:
         return ""
 
     @staticmethod
-    def resolve_codex_binary() -> str | None:
-        found = shutil.which("codex")
+    def resolve_cli(name: str) -> str | None:
+        found = shutil.which(name)
         if found:
             return found
-        local_bin = Path.home() / ".local" / "bin" / "codex"
-        if local_bin.exists():
+        local_bin = Path.home() / ".local" / "bin" / name
+        if local_bin.is_file() and os.access(local_bin, os.X_OK):
             return str(local_bin)
         return None
 
@@ -297,7 +298,7 @@ class ConfigManager:
         cached = self._codex_status_cache
         if cached is not None and (now - cached[0]) < _CODEX_STATUS_TTL_SEC:
             return cached[1]
-        codex_bin = self.resolve_codex_binary()
+        codex_bin = self.resolve_cli("codex")
         npx_bin = shutil.which("npx")
         codex_auth_exists = (Path.home() / ".codex" / "auth.json").exists()
         status = {
@@ -326,6 +327,7 @@ class ConfigManager:
                 "workspace_dir": str(self.get_workspace_path()),
                 "providers": providers_out,
                 "codex_status": codex_status,
+                "antigravity_status": {"cli_installed": bool(self.resolve_cli("agy"))},
             }
 
 

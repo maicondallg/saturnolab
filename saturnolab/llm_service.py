@@ -179,6 +179,62 @@ async def _stream_gemini(
                 continue
 
 
+async def _stream_antigravity(
+    system_prompt: str, user_prompt: str, model: str, workspace_dir: Path
+) -> AsyncGenerator[str, None]:
+    binary = config_manager.resolve_cli("agy")
+    if not binary:
+        raise RuntimeError("Instale o Antigravity CLI e execute `agy` no terminal para entrar.")
+    # Session-only settings. Never forward notebook content as command-line arguments.
+    settings = {
+        "modelProvider": "",
+        "permissions": {"deny": [
+            "command(*)", "read_file(*)", "write_file(*)", "mcp(*)",
+            "read_url(*)", "execute_url(*)", "download_url(*)",
+        ]},
+    }
+    cmd = [
+        binary, "--input-format", "stream-json", "--output-format", "stream-json",
+        "--disable-slash-commands", "--settings", json.dumps(settings),
+    ]
+    if model.strip():
+        cmd.extend(["--model", model.strip()])
+    prompt = f"{system_prompt}\nDo not use any tools. Answer directly.\n\n{user_prompt}"
+    message = json.dumps({"event": "user", "message": {"content": prompt}})
+    env = os.environ.copy()
+    for key in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        env.pop(key, None)
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, cwd=workspace_dir, env=env, stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(proc.communicate((message + "\n").encode()), 180)
+    except asyncio.TimeoutError as exc:
+        raise RuntimeError("O Antigravity excedeu o tempo de espera.") from exc
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+
+    # Only the final response belongs in the cell, never intermediate agent steps.
+    result = {}
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if event.get("event") == "result":
+            result = event.get("result") or {}
+    if proc.returncode or result.get("status") != "SUCCESS" or not result.get("response"):
+        detail = result.get("error") or stderr.decode(errors="replace").strip()[-600:]
+        raise RuntimeError(
+            "Antigravity falhou. Verifique o login com `agy` no terminal. "
+            + str(detail or "Nenhuma resposta recebida.")
+        )
+    yield result["response"]
+
+
 async def _stream_codex(
     system_prompt: str,
     user_prompt: str,
@@ -191,7 +247,7 @@ async def _stream_codex(
     """Stream directly from `codex exec --json` (same JSONL protocol used by @openai/codex-sdk).
     Zero node_modules required inside the Python wheel!
     """
-    codex_bin = config_manager.resolve_codex_binary()
+    codex_bin = config_manager.resolve_cli("codex")
     npx_bin = shutil.which("npx")
 
     if codex_bin:
@@ -436,6 +492,8 @@ async def stream_inline_generation(
 
     if provider == "gemini":
         gen = _stream_gemini(system_prompt, user_prompt, api_key, model, base_url)
+    elif provider == "antigravity":
+        gen = _stream_antigravity(system_prompt, user_prompt, model, workspace_dir)
     elif provider == "codex":
         gen = _stream_codex(
             system_prompt,
